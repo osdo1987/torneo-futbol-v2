@@ -77,6 +77,21 @@ const RESULT_PILL = {
   W_VISITANTE: { text: 'W Visitante', color: '#334155' },
 }
 
+// Los partidos creados a mano no tienen fase_id: se muestran como fase regular.
+const FASE_FALLBACK = { id: null, nombre: 'Fase de grupos', tipo: 'ROUND_ROBIN', orden: 0 }
+const faseDe = (p) => p?.fase || FASE_FALLBACK
+const esFaseEliminatoria = (fase) => fase?.tipo === 'ELIMINATORIA'
+// En fases de grupos mostramos el nombre genérico; en eliminatorias, el nombre real (Fase Final, etc.).
+const tituloFase = (fase) => esFaseEliminatoria(fase) ? (fase?.nombre || 'Enfrentamientos') : 'Fase de grupos'
+const rondaEliminatoria = (nombre) => {
+  const n = String(nombre || '').toLowerCase()
+  if (n.includes('semifinal') || n.includes('semi final')) return 'Semifinal'
+  if (n.includes('cuartos')) return 'Cuartos de final'
+  if (n.includes('octavos')) return 'Octavos de final'
+  if (n.includes('final')) return 'Final'
+  return 'Enfrentamiento'
+}
+
 const initials = (name) => String(name || '?')
   .split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase()
 
@@ -208,7 +223,7 @@ export default function Partidos({ selectedTorneoId, user }) {
   })
   const PAGE_SIZE = 6
 
-  useEffect(() => { setPage(0) }, [jornadaSel, filtro])
+  useEffect(() => { setPage(0) }, [jornadaSel, filtro, selectedTorneoId])
 
   const { data: partidos = [], isLoading, isError, error } = useQuery({
     queryKey: ['partidos', selectedTorneoId],
@@ -406,8 +421,41 @@ export default function Partidos({ selectedTorneoId, user }) {
 
   const jugadosCount = partidos.filter((p) => ESTADOS_JUGADOS.includes(p.resultado)).length
   const totalVisible = visibles.length
-  const pageCount = Math.max(1, Math.ceil(totalVisible / PAGE_SIZE))
+
+  // Agrupamos por fase y, dentro de cada fase, por jornada (o enfrentamiento).
+  const grupos = useMemo(() => {
+    const map = new Map()
+    ;[...visibles].sort((a, b) => a.jornada - b.jornada).forEach((p) => {
+      const fase = faseDe(p)
+      const faseKey = fase.id ? `fase-${fase.id}` : 'fase-sin-asignar'
+      const key = `${faseKey}:${p.jornada}`
+      if (!map.has(key)) map.set(key, { key, fase, jornada: p.jornada, partidos: [] })
+      map.get(key).partidos.push(p)
+    })
+    return [...map.values()].sort((a, b) =>
+      (a.fase.orden ?? 0) - (b.fase.orden ?? 0)
+      || String(a.fase.id ?? '').localeCompare(String(b.fase.id ?? ''))
+      || a.jornada - b.jornada)
+  }, [visibles])
+
+  const cantidadFases = new Set(grupos.map((g) => g.fase.id ?? 'sin-fase')).size
+  const pageCount = Math.max(1, Math.ceil(grupos.length / PAGE_SIZE))
   const pagina = Math.min(page, pageCount - 1)
+  const gruposPaginados = grupos.slice(pagina * PAGE_SIZE, pagina * PAGE_SIZE + PAGE_SIZE)
+  const partidosEnPagina = gruposPaginados.reduce((n, g) => n + g.partidos.length, 0)
+
+  // Armamos las secciones de la página actual, manteniendo el orden de fases.
+  const fasesPaginadas = []
+  const fasesPorKey = new Map()
+  gruposPaginados.forEach((g) => {
+    const key = g.fase.id ? `fase-${g.fase.id}` : 'fase-sin-asignar'
+    if (!fasesPorKey.has(key)) {
+      const entrada = { key, fase: g.fase, grupos: [] }
+      fasesPorKey.set(key, entrada)
+      fasesPaginadas.push(entrada)
+    }
+    fasesPorKey.get(key).grupos.push(g)
+  })
 
   // ---- Fixture automático (estimaciones + bloqueos) ----
   const rondasTorneo = torneo?.reglas?.rondas === 2 ? 2 : 1
@@ -468,8 +516,6 @@ export default function Partidos({ selectedTorneoId, user }) {
   const nombreLocacion = (id) => locaciones.find((l) => l.id === id)?.nombre || 'Sin sede'
   const faltaConfigurarEspacios = modoEspacios
     && (!diasConfig.length || diasConfig.some((c) => !c.horas.length))
-  const paginados = visibles.slice(pagina * PAGE_SIZE, pagina * PAGE_SIZE + PAGE_SIZE)
-
   // Forma reciente: últimos 5 resultados (G/E/P) por equipo, calculados de los partidos jugados
   const formaByName = useMemo(() => {
     const m = {}
@@ -570,8 +616,15 @@ export default function Partidos({ selectedTorneoId, user }) {
         {/* Header: contexto */}
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, px: 1.75, py: 1.2, borderBottom: '1px solid', borderColor: 'divider' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-            <SportsSoccerIcon sx={{ fontSize: 16, color: 'primary.main' }} />
-            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Jornada {p.jornada}</Typography>
+            <SportsSoccerIcon sx={{ fontSize: 16, color: 'primary.main', flexShrink: 0 }} />
+            <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+              <Typography noWrap sx={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'text.secondary', lineHeight: 1.2 }}>
+                {tituloFase(faseDe(p))}
+              </Typography>
+              <Typography noWrap sx={{ fontSize: 13, fontWeight: 700, lineHeight: 1.25 }}>
+                {esFaseEliminatoria(faseDe(p)) ? rondaEliminatoria(faseDe(p).nombre) : `Jornada ${p.jornada}`}
+              </Typography>
+            </Box>
           </Box>
           <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.secondary', whiteSpace: 'nowrap' }}>
             {p.fecha_programada ? fmtFechaCorta(p.fecha_programada) : 'Sin fecha'}
@@ -737,7 +790,9 @@ export default function Partidos({ selectedTorneoId, user }) {
               bgcolor: 'background.paper', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', border: '1px solid', borderColor: 'divider',
             }}>
               <CalendarTodayIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-              <Typography sx={{ fontWeight: 700, fontSize: 13 }}>{jornadas.length} jornadas</Typography>
+              <Typography sx={{ fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap' }}>
+                {cantidadFases} {cantidadFases === 1 ? 'fase' : 'fases'} · {jornadas.length} {jornadas.length === 1 ? 'jornada' : 'jornadas'}
+              </Typography>
             </Box>
             {isReferee ? (
               <Box sx={{ px: 1.5, py: 1, borderRadius: 1.5, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
@@ -846,9 +901,39 @@ export default function Partidos({ selectedTorneoId, user }) {
         <Alert severity="info">No hay partidos con los filtros seleccionados.</Alert>
       )}
 
-      {/* Match grid */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', xl: 'repeat(3, 1fr)' }, gap: 1.5 }}>
-        {paginados.map((p) => <MatchCard key={p.id} p={p} />)}
+      {/* Match grid agrupado por fase y jornada */}
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+        {fasesPaginadas.map(({ key, fase, grupos: gruposFase }) => {
+          const knockout = esFaseEliminatoria(fase)
+          const partidosFase = gruposFase.reduce((n, g) => n + g.partidos.length, 0)
+          return (
+            <Box key={key}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.25, pb: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <Box component="span" sx={{ width: 4, height: 20, borderRadius: 2, bgcolor: knockout ? '#7c3aed' : 'primary.main' }} />
+                <Typography sx={{ fontSize: 16, fontWeight: 800 }}>{tituloFase(fase)}</Typography>
+                <Chip size="small" label={knockout ? 'Enfrentamientos' : 'Fase regular'} sx={{ fontWeight: 700 }} />
+                <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', whiteSpace: 'nowrap' }}>
+                  {partidosFase} {partidosFase === 1 ? 'partido' : 'partidos'} · {gruposFase.length} {gruposFase.length === 1 ? 'jornada' : 'jornadas'}
+                </Typography>
+              </Box>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {gruposFase.map((g) => (
+                  <Box key={g.key}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.75 }}>
+                      <Typography sx={{ fontSize: 12, fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
+                        {knockout ? rondaEliminatoria(fase.nombre) : `Jornada ${g.jornada}`}
+                      </Typography>
+                      <Box sx={{ flex: 1, height: 1, bgcolor: 'divider' }} />
+                    </Box>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', xl: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                      {g.partidos.map((p) => <MatchCard key={p.id} p={p} />)}
+                    </Box>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          )
+        })}
       </Box>
 
       {/* Footer */}
@@ -859,7 +944,7 @@ export default function Partidos({ selectedTorneoId, user }) {
             <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 600 }}>Sincronización de resultados en tiempo real activa</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Typography variant="body2" color="text.secondary">Mostrando {paginados.length} de {totalVisible} partidos</Typography>
+            <Typography variant="body2" color="text.secondary">Mostrando {partidosEnPagina} de {totalVisible} partidos</Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
               <IconButton size="small" disabled={pagina === 0} onClick={() => setPage(pagina - 1)} sx={{ bgcolor: 'background.paper', '&:hover': { bgcolor: 'action.hover' } }}>
                 <ChevronLeftIcon fontSize="small" />

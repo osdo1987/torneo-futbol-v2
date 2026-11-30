@@ -2,6 +2,7 @@ from marshmallow import fields, validate
 from app.extensions import ma
 from app.models.partido import Partido, RESULTADO_PARTIDO
 from app.schemas.locacion_schema import LocacionSchema
+from app.schemas.fase_schema import FaseSchema
 
 
 class PartidoSchema(ma.SQLAlchemyAutoSchema):
@@ -13,6 +14,7 @@ class PartidoSchema(ma.SQLAlchemyAutoSchema):
     id = fields.Int(dump_only=True)
     torneo_id = fields.Int(required=True)
     fase_id = fields.Int(allow_none=True)
+    fase = fields.Nested(FaseSchema, dump_only=True, only=('id', 'nombre', 'orden', 'tipo'))
     equipo_local_id = fields.Int(required=True)
     equipo_visitante_id = fields.Int(required=True)
     jornada = fields.Int(load_default=1)
