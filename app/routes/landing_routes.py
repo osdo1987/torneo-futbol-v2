@@ -119,6 +119,8 @@ def public_resumen(torneo_id):
         goles_totales = amarillas = rojas = 0
     return jsonify({
         'torneo': torneo.nombre,
+        'estado': torneo.estado,
+        'campeon': LandingService.campeon(torneo_id),
         'equipos': Equipo.query.filter_by(torneo_id=torneo_id).count(),
         'partidos': Partido.query.filter_by(torneo_id=torneo_id).count(),
         'partidos_jugados': len(jugados),

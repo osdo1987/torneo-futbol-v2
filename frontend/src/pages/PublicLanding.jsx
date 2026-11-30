@@ -390,6 +390,66 @@ const clamp2 = {
   WebkitLineClamp: { xs: 2, sm: 'unset' },
 }
 
+function ChampionBanner({ campeon }) {
+  if (!campeon?.equipo) return null
+  const pen = campeon.penales
+  const goles = campeon.goles
+  const marcadorGoles = goles ? `${goles.local}-${goles.visitante}` : null
+  const detalle = pen
+    ? `Ganó ${pen.ganador}-${pen.perdedor} en penales${campeon.tiempo_extra ? ' tras tiempo extra' : ''}${campeon.rival ? ` a ${campeon.rival}` : ''}`
+    : goles
+      ? `Ganó la final ${campeon.gana_local ? marcadorGoles : `${goles.visitante}-${goles.local}`}${campeon.tiempo_extra ? ' en tiempo extra' : ''}${campeon.rival ? ` a ${campeon.rival}` : ''}`
+      : 'Campeón por la tabla general'
+
+  return (
+    <Box className="pl-fade-up" sx={{
+      position: 'relative', borderRadius: 2, overflow: 'hidden', maxWidth: 680, mx: 'auto', mb: 4,
+      background: 'linear-gradient(110deg, rgba(0,240,255,.12) 0%, rgba(8,20,52,.85) 55%, rgba(255,193,7,.07) 100%)',
+      border: `1px solid ${PUB.lineStrong}`,
+      boxShadow: '0 10px 34px rgba(0,0,0,.5)',
+      '&::before': {
+        content: '""', position: 'absolute', inset: 0, pointerEvents: 'none',
+        background: 'radial-gradient(600px 140px at 0% 0%, rgba(0,240,255,.16), transparent 70%)',
+      },
+    }}>
+      <Box sx={{ position: 'relative', display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2 }, px: { xs: 2, sm: 3 }, py: { xs: 2, sm: 2.5 } }}>
+        <Box sx={{
+          width: { xs: 48, sm: 60 }, height: { xs: 48, sm: 60 }, borderRadius: '50%', flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'linear-gradient(145deg, rgba(255,209,102,.22), rgba(0,240,255,.08))',
+          border: '1px solid rgba(255,209,102,.55)',
+          boxShadow: '0 0 24px rgba(255,209,102,.18)',
+        }}>
+          <EmojiEventsIcon sx={{ fontSize: { xs: 26, sm: 32 }, color: '#ffd166' }} />
+        </Box>
+
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Typography sx={{ fontFamily: FONT_DISPLAY, fontSize: { xs: 10, sm: 11 }, fontWeight: 800, letterSpacing: '.2em', textTransform: 'uppercase', color: '#ffd166' }}>
+            Campeón{campeon.fase ? ` · ${campeon.fase}` : ''}
+          </Typography>
+          <Typography sx={{ ...clamp2, fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: { xs: 20, sm: 28 }, textTransform: 'uppercase', lineHeight: 1.15, color: PUB.fg, textShadow: '0 0 18px rgba(0,240,255,.35)' }}>
+            {campeon.equipo}
+          </Typography>
+          <Typography sx={{ ...clamp2, fontSize: { xs: 11, sm: 12 }, color: PUB.fgDim, mt: 0.4 }}>
+            {detalle}
+          </Typography>
+        </Box>
+
+        {pen && (
+          <Box sx={{ textAlign: 'center', flexShrink: 0 }}>
+            <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: { xs: 22, sm: 30 }, lineHeight: 1, color: '#ffd166', fontVariantNumeric: 'tabular-nums' }}>
+              {pen.ganador}-{pen.perdedor}
+            </Typography>
+            <Typography sx={{ fontSize: 9, fontWeight: 800, letterSpacing: '.12em', textTransform: 'uppercase', color: PUB.muted, mt: 0.5 }}>
+              Penales
+            </Typography>
+          </Box>
+        )}
+      </Box>
+    </Box>
+  )
+}
+
 function RowTeam({ nombre, win, align }) {
   const badge = <TeamBadge name={nombre} size={20} />
   return (
@@ -1472,6 +1532,8 @@ export default function PublicLanding() {
                 )
               })}
             </Box>
+
+            <ChampionBanner campeon={selQueries.resumen.data?.campeon} />
 
             {selTorneo && <FeaturedMatch torneo={selTorneo} jornadas={jornadas} onFormacion={(p) => setSheet({ partido: p, tab: 'formacion' })} />}
 

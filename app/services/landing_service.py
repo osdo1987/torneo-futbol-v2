@@ -126,6 +126,61 @@ class LandingService:
         return True
 
     @staticmethod
+    def campeon(torneo_id):
+        """Campeón para la landing: ganador de la última final; si no hay, líder del torneo finalizado."""
+        from app.models.fase import Fase
+        from app.services.estadistica_service import EstadisticaService
+
+        ganadores = ('LOCAL_GANO', 'VISITANTE_GANO', 'W_LOCAL', 'W_VISITANTE')
+        fases = (Fase.query
+                 .filter_by(torneo_id=torneo_id, tipo='ELIMINATORIA')
+                 .order_by(Fase.orden.desc(), Fase.id.desc())
+                 .all())
+        for fase in fases:
+            final = (Partido.query
+                     .filter(Partido.fase_id == fase.id, Partido.resultado.in_(ganadores))
+                     .order_by(Partido.jornada.desc(), Partido.id.desc())
+                     .first())
+            if not final:
+                continue
+            gana_local = final.resultado in ('LOCAL_GANO', 'W_LOCAL')
+            campeon_id = final.equipo_local_id if gana_local else final.equipo_visitante_id
+            rival_id = final.equipo_visitante_id if gana_local else final.equipo_local_id
+            nombres = {e.id: e.nombre for e in Equipo.query.filter(Equipo.id.in_((campeon_id, rival_id))).all()}
+            penales = None
+            if final.penales_local is not None and final.penales_visitante is not None:
+                penales = {
+                    'local': final.penales_local,
+                    'visitante': final.penales_visitante,
+                    'ganador': final.penales_local if gana_local else final.penales_visitante,
+                    'perdedor': final.penales_visitante if gana_local else final.penales_local,
+                }
+            return {
+                'equipo_id': campeon_id,
+                'equipo': nombres.get(campeon_id),
+                'rival': nombres.get(rival_id),
+                'fase': fase.nombre,
+                'partido_id': final.id,
+                'goles': {'local': final.goles_local, 'visitante': final.goles_visitante},
+                'gana_local': gana_local,
+                'tiempo_extra': bool(final.tiempo_extra),
+                'penales': penales,
+            }
+
+        torneo = Torneo.query.get(torneo_id)
+        if not torneo or torneo.estado != 'FINALIZADO':
+            return None
+        filas = EstadisticaService.tabla_posiciones(torneo_id)
+        if not filas:
+            return None
+        return {
+            'equipo_id': filas[0].get('equipo_id'),
+            'equipo': filas[0].get('equipo'),
+            'rival': None, 'fase': None, 'partido_id': None,
+            'goles': None, 'gana_local': None, 'tiempo_extra': False, 'penales': None,
+        }
+
+    @staticmethod
     def public_partidos(torneo_id):
         """Fixture de un torneo agrupado por jornada, con nombres de equipos y estado en vivo."""
         partidos = (Partido.query
