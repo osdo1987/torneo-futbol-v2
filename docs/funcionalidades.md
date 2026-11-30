@@ -141,6 +141,7 @@ CREADO → INSCRIPCIONES_ABIERTAS → INSCRIPCIONES_CERRADAS → SORTEADO → EN
 - **Walkover (W)** por inasistencia: gana el bando presente con **marcador configurable** del reglamento (W_LOCAL / W_VISITANTE). Se declara desde **Partidos → botón «W (W/O)»** de la tarjeta (solo partidos PENDIENTES y roles de gestión); una vez registrado no se puede deshacer.
 - **Eliminar partido** (PENDIENTE/POSTERGADO): borra el partido junto con sus alineaciones y eventos. Los partidos con resultado no se pueden eliminar.
 - La vista de **Partidos** agrupa los encuentros por **fase** y, dentro de ella, por **jornada** (o «enfrentamiento» en fases eliminatorias). Los partidos sin fase asignada se muestran como «Fase de grupos».
+- **Desempate en fase final**: al generar la Fase Final se puede habilitar **tiempo extra** y **tiros penales** (ambos activos por defecto). Las opciones se pueden cambiar desde el engranaje del encabezado de la fase. Al cargar el resultado (desde la planilla o desde «Cargar resultado») se puede marcar tiempo extra y cargar los penales. Si el partido empató en goles, los penales son obligatorios y definen al ganador; el marcador de goles se mantiene empatado.
 
 ### 8.2. Alineaciones
 

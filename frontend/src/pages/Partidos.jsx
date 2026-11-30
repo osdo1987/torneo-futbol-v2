@@ -42,6 +42,7 @@ import {
   Flag as FlagIcon,
   Place as PlaceIcon,
   Schedule as ScheduleIcon,
+  Settings as SettingsIcon,
   Sports as SportsIcon,
   SportsSoccer as SportsSoccerIcon,
   Stadium as StadiumIcon,
@@ -197,7 +198,9 @@ export default function Partidos({ selectedTorneoId, user }) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ equipo_local_id: '', equipo_visitante_id: '', jornada: 1 })
   const [resultOpen, setResultOpen] = useState(null)
-  const [resultForm, setResultForm] = useState({ goles_local: 0, goles_visitante: 0 })
+  const [resultForm, setResultForm] = useState({ goles_local: 0, goles_visitante: 0, tiempo_extra: false, penales_local: '', penales_visitante: '' })
+  const [faseConfigOpen, setFaseConfigOpen] = useState(null)
+  const [faseConfigForm, setFaseConfigForm] = useState({ permite_tiempo_extra: false, permite_penales: false })
   const [wOpen, setWOpen] = useState(null)
   const [wForm, setWForm] = useState({ bando: 'LOCAL' })
   const [progOpen, setProgOpen] = useState(null)
@@ -265,6 +268,13 @@ export default function Partidos({ selectedTorneoId, user }) {
     [locaciones],
   )
 
+  // Fases del torneo (para configurar tiempo extra / penales en eliminatorias)
+  const { data: fases = [] } = useQuery({
+    queryKey: ['fases', selectedTorneoId],
+    queryFn: () => apiGet(`/fases?torneo_id=${selectedTorneoId}`),
+    enabled: !!selectedTorneoId && !!user && user.role !== 'SUPERADMIN' && user.role !== 'REFEREE',
+  })
+
   const posByName = useMemo(() => {
     const m = {}
     ;(tablaResp?.posiciones || []).forEach((r, i) => { m[r.equipo] = i + 1 })
@@ -288,6 +298,17 @@ export default function Partidos({ selectedTorneoId, user }) {
     onSuccess: () => {
       qc.invalidateQueries(['partidos', selectedTorneoId]); qc.invalidateQueries(['tabla', selectedTorneoId]); qc.invalidateQueries(['resumen'])
       toast.show('Resultado guardado', 'success'); setResultOpen(null)
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+
+  const configFaseMut = useMutation({
+    mutationFn: ({ id, body }) => apiPut(`/fases/${id}`, body),
+    onSuccess: () => {
+      qc.invalidateQueries(['fases', selectedTorneoId])
+      qc.invalidateQueries(['partidos', selectedTorneoId])
+      toast.show('Configuración de la fase guardada', 'success')
+      setFaseConfigOpen(null)
     },
     onError: (e) => toast.show(e.message, 'error'),
   })
@@ -377,9 +398,54 @@ export default function Partidos({ selectedTorneoId, user }) {
     })
   }
 
+  const handleAbrirResultado = (p) => {
+    setResultForm({
+      goles_local: p.goles_local || 0,
+      goles_visitante: p.goles_visitante || 0,
+      tiempo_extra: !!p.tiempo_extra,
+      penales_local: p.penales_local ?? '',
+      penales_visitante: p.penales_visitante ?? '',
+    })
+    setResultOpen(p)
+  }
+
   const handleResult = (e) => {
     e.preventDefault()
-    resultMut.mutate({ id: resultOpen.id, body: resultForm })
+    const gl = Number(resultForm.goles_local)
+    const gv = Number(resultForm.goles_visitante)
+    const pl = resultForm.penales_local === '' ? null : Number(resultForm.penales_local)
+    const pv = resultForm.penales_visitante === '' ? null : Number(resultForm.penales_visitante)
+    if (![gl, gv].every(Number.isFinite) || (pl !== null && !Number.isFinite(pl)) || (pv !== null && !Number.isFinite(pv))) {
+      toast.show('Revisá los valores numéricos', 'error')
+      return
+    }
+    const fase = resultOpen?.fase
+    const permitePen = !!fase?.permite_penales
+    if (gl === gv && permitePen && (pl === null || pv === null)) {
+      toast.show('En fase final con empate debés cargar los penales', 'error')
+      return
+    }
+    if (pl !== null && pv !== null && pl === pv) {
+      toast.show('Los penales no pueden empatar: definí un ganador', 'error')
+      return
+    }
+    resultMut.mutate({
+      id: resultOpen.id,
+      body: {
+        goles_local: gl, goles_visitante: gv,
+        tiempo_extra: !!resultForm.tiempo_extra,
+        penales_local: pl, penales_visitante: pv,
+      },
+    })
+  }
+
+  const abrirConfigFase = (fase) => {
+    const actual = fases.find((f) => f.id === fase.id) || fase
+    setFaseConfigForm({
+      permite_tiempo_extra: !!actual.permite_tiempo_extra,
+      permite_penales: !!actual.permite_penales,
+    })
+    setFaseConfigOpen(actual)
   }
 
   const handleAbrirEdicion = (p) => {
@@ -603,6 +669,8 @@ export default function Partidos({ selectedTorneoId, user }) {
     const hora = p.fecha_programada ? String(p.fecha_programada).slice(11, 16) : null
     const statusColor = jugado ? '#006846' : postergado ? '#92400e' : '#0052cc'
     const statusBg = jugado ? 'rgba(0,104,70,0.08)' : postergado ? 'rgba(180,83,9,0.10)' : '#eaf4ff'
+    const conPenales = p.penales_local != null && p.penales_visitante != null
+    const detalleDesempate = [p.tiempo_extra ? 'ET' : null, conPenales ? `Pen ${p.penales_local}-${p.penales_visitante}` : null].filter(Boolean).join(' · ')
 
     return (
       <Card elevation={0} sx={{
@@ -635,7 +703,7 @@ export default function Partidos({ selectedTorneoId, user }) {
         <Box sx={{ bgcolor: statusBg, py: 0.7, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0.75 }}>
           <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: statusColor }} />
           <Typography sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', color: statusColor }}>
-            {jugado ? (RESULT_PILL[p.resultado]?.text?.toUpperCase() || 'FINALIZADO') : postergado ? 'POSTERGADO' : 'POR JUGAR'}
+            {jugado ? `${RESULT_PILL[p.resultado]?.text?.toUpperCase() || 'FINALIZADO'}${conPenales ? ' (PEN.)' : ''}` : postergado ? 'POSTERGADO' : 'POR JUGAR'}
           </Typography>
         </Box>
 
@@ -656,7 +724,9 @@ export default function Partidos({ selectedTorneoId, user }) {
               </Typography>
             )}
             {jugado ? (
-              <Typography variant="caption" sx={{ fontWeight: 800, color: 'text.secondary' }}>FT</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 800, color: detalleDesempate ? '#7c3aed' : 'text.secondary', textAlign: 'center' }}>
+                {detalleDesempate || 'FT'}
+              </Typography>
             ) : (
               <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.disabled' }}>VS</Typography>
             )}
@@ -711,6 +781,16 @@ export default function Partidos({ selectedTorneoId, user }) {
                 sx={{ color: 'text.secondary', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', '&:hover': { color: 'primary.main', bgcolor: 'action.hover' } }}
               >
                 <SportsSoccerIcon sx={{ fontSize: 19 }} />
+              </IconButton>
+            </Tooltip>
+          )}
+          {!isReferee && p.resultado === 'PENDIENTE' && (
+            <Tooltip title="Cargar resultado">
+              <IconButton
+                size="small" onClick={() => handleAbrirResultado(p)}
+                sx={{ color: 'primary.main', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}
+              >
+                <CheckCircleIcon sx={{ fontSize: 19 }} />
               </IconButton>
             </Tooltip>
           )}
@@ -912,6 +992,13 @@ export default function Partidos({ selectedTorneoId, user }) {
                 <Box component="span" sx={{ width: 4, height: 20, borderRadius: 2, bgcolor: knockout ? '#7c3aed' : 'primary.main' }} />
                 <Typography sx={{ fontSize: 16, fontWeight: 800 }}>{tituloFase(fase)}</Typography>
                 <Chip size="small" label={knockout ? 'Enfrentamientos' : 'Fase regular'} sx={{ fontWeight: 700 }} />
+                {knockout && fase.id && (
+                  <Tooltip title="Configurar tiempo extra y penales">
+                    <IconButton size="small" onClick={() => abrirConfigFase(fase)} sx={{ ml: 0.5 }}>
+                      <SettingsIcon sx={{ fontSize: 17 }} />
+                    </IconButton>
+                  </Tooltip>
+                )}
                 <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', whiteSpace: 'nowrap' }}>
                   {partidosFase} {partidosFase === 1 ? 'partido' : 'partidos'} · {gruposFase.length} {gruposFase.length === 1 ? 'jornada' : 'jornadas'}
                 </Typography>
@@ -998,11 +1085,66 @@ export default function Partidos({ selectedTorneoId, user }) {
               <TextField label="Goles visitante" type="number" fullWidth value={resultForm.goles_visitante}
                 onChange={(e) => setResultForm({ ...resultForm, goles_visitante: Number(e.target.value) })} />
             </Box>
+            {resultOpen?.fase && (resultOpen.fase.permite_tiempo_extra || resultOpen.fase.permite_penales) && (
+              <Box sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <Typography variant="caption" sx={{ fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Desempate de fase final
+                </Typography>
+                {resultOpen.fase.permite_tiempo_extra && (
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked={!!resultForm.tiempo_extra}
+                      onChange={(e) => setResultForm({ ...resultForm, tiempo_extra: e.target.checked })} />}
+                    label="Jugó tiempo extra"
+                  />
+                )}
+                {resultOpen.fase.permite_penales && (
+                  <>
+                    <Box sx={{ display: 'flex', gap: 2 }}>
+                      <TextField label="Penales local" type="number" fullWidth value={resultForm.penales_local}
+                        onChange={(e) => setResultForm({ ...resultForm, penales_local: e.target.value })} />
+                      <TextField label="Penales visitante" type="number" fullWidth value={resultForm.penales_visitante}
+                        onChange={(e) => setResultForm({ ...resultForm, penales_visitante: e.target.value })} />
+                    </Box>
+                    <Typography variant="caption" color="text.secondary">
+                      Si hay empate en goles, cargá los penales para definir al ganador.
+                    </Typography>
+                  </>
+                )}
+              </Box>
+            )}
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
             <Button onClick={() => setResultOpen(null)}>Cancelar</Button>
             <Button type="submit" variant="contained" disabled={resultMut.isPending}>
               {resultMut.isPending ? <CircularProgress size={18} color="inherit" /> : 'Guardar'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+
+      {/* Configuración de desempate de la fase final */}
+      <Dialog open={!!faseConfigOpen} onClose={() => setFaseConfigOpen(null)} fullWidth maxWidth="xs">
+        <form onSubmit={(e) => { e.preventDefault(); configFaseMut.mutate({ id: faseConfigOpen.id, body: faseConfigForm }) }}>
+          <DialogTitle>Configurar {faseConfigOpen?.nombre || 'fase'}</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Estas opciones se aplican a los partidos de esta fase.
+            </Typography>
+            <FormControlLabel
+              control={<Checkbox checked={!!faseConfigForm.permite_tiempo_extra}
+                onChange={(e) => setFaseConfigForm({ ...faseConfigForm, permite_tiempo_extra: e.target.checked })} />}
+              label="Permitir tiempo extra"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={!!faseConfigForm.permite_penales}
+                onChange={(e) => setFaseConfigForm({ ...faseConfigForm, permite_penales: e.target.checked })} />}
+              label="Permitir tiros penales"
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={() => setFaseConfigOpen(null)}>Cancelar</Button>
+            <Button type="submit" variant="contained" disabled={configFaseMut.isPending}>
+              {configFaseMut.isPending ? <CircularProgress size={18} color="inherit" /> : 'Guardar'}
             </Button>
           </DialogActions>
         </form>

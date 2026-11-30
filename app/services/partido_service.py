@@ -222,19 +222,48 @@ class PartidoService:
         return partido, None
 
     @staticmethod
-    def registrar_resultado(partido, goles_local, goles_visitante):
+    def registrar_resultado(partido, goles_local, goles_visitante,
+                            tiempo_extra=False, penales_local=None, penales_visitante=None):
         if partido.resultado != 'PENDIENTE':
             return None, 'El resultado ya fue registrado'
         if goles_local < 0 or goles_visitante < 0:
             return None, 'Los goles no pueden ser negativos'
+
+        fase = partido.fase
+        es_eliminatoria = bool(fase and fase.tipo == 'ELIMINATORIA')
+        # Si la fase no trae las columnas (objetos viejos/mocks), se asume eliminatoria.
+        permite_et = bool(getattr(fase, 'permite_tiempo_extra', es_eliminatoria)) if fase else False
+        permite_pen = bool(getattr(fase, 'permite_penales', es_eliminatoria)) if fase else False
+
+        if tiempo_extra and not permite_et:
+            return None, 'Esta fase no permite tiempo extra'
+        if (penales_local is not None or penales_visitante is not None) and not permite_pen:
+            return None, 'Esta fase no permite tiros penales'
+        if penales_local is not None and penales_local < 0:
+            return None, 'Los penales no pueden ser negativos'
+        if penales_visitante is not None and penales_visitante < 0:
+            return None, 'Los penales no pueden ser negativos'
+
+        if goles_local > goles_visitante:
+            resultado = 'LOCAL_GANO'
+        elif goles_visitante > goles_local:
+            resultado = 'VISITANTE_GANO'
+        elif penales_local is not None and penales_visitante is not None:
+            # En eliminatorias el desempate define al ganador; el marcador sigue empatado.
+            if penales_local == penales_visitante:
+                return None, 'Los penales no pueden empatar: definí un ganador'
+            resultado = 'LOCAL_GANO' if penales_local > penales_visitante else 'VISITANTE_GANO'
+        else:
+            if es_eliminatoria and (tiempo_extra or permite_pen):
+                return None, 'En fase final con empate debés cargar los penales'
+            resultado = 'EMPATE'
+
         partido.goles_local = goles_local
         partido.goles_visitante = goles_visitante
-        if goles_local > goles_visitante:
-            partido.resultado = 'LOCAL_GANO'
-        elif goles_visitante > goles_local:
-            partido.resultado = 'VISITANTE_GANO'
-        else:
-            partido.resultado = 'EMPATE'
+        partido.tiempo_extra = bool(tiempo_extra)
+        partido.penales_local = penales_local
+        partido.penales_visitante = penales_visitante
+        partido.resultado = resultado
         db.session.commit()
         return partido, None
 

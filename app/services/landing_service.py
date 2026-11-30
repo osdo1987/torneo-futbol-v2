@@ -150,6 +150,9 @@ class LandingService:
                 'goles_local': p.goles_local,
                 'goles_visitante': p.goles_visitante,
                 'resultado': p.resultado,
+                'tiempo_extra': p.tiempo_extra,
+                'penales_local': p.penales_local,
+                'penales_visitante': p.penales_visitante,
                 'fecha_programada': p.fecha_programada.isoformat() if p.fecha_programada else None,
                 'en_vivo': {
                     'seg': vivo.seg_actual(),
@@ -330,6 +333,8 @@ class LandingService:
             ],
             'marcador': {'local': partido.goles_local, 'visitante': partido.goles_visitante},
             'resultado': partido.resultado,
+            'tiempo_extra': partido.tiempo_extra,
+            'penales': {'local': partido.penales_local, 'visitante': partido.penales_visitante},
             'goles': goles,
             'tarjetas': tarjetas,
             'cambios': cambios,

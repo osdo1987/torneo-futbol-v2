@@ -176,8 +176,11 @@ class FixtureService:
         return resumen, None
 
     @staticmethod
-    def generar_fase_final(torneo):
-        """Clasifica los primeros N (reglas) y crea el cruce final/semifinales."""
+    def generar_fase_final(torneo, tiempo_extra=True, penales=True):
+        """Clasifica los primeros N (reglas) y crea el cruce final/semifinales.
+
+        `tiempo_extra` y `penales` configuran las reglas de desempate de la fase.
+        """
         from app.services.estadistica_service import EstadisticaService
         reglas = reglas_normalizadas(torneo)
         n = int(reglas.get('clasifican_a_final') or 0)
@@ -191,7 +194,8 @@ class FixtureService:
         fase = next((f for f in torneo.fases if f.tipo != 'ROUND_ROBIN'), None)
         if not fase:
             orden = max([f.orden or 0 for f in torneo.fases], default=0) + 1
-            fase = Fase(torneo_id=torneo.id, nombre='Fase Final', orden=orden, tipo='ELIMINATORIA')
+            fase = Fase(torneo_id=torneo.id, nombre='Fase Final', orden=orden, tipo='ELIMINATORIA',
+                        permite_tiempo_extra=bool(tiempo_extra), permite_penales=bool(penales))
             db.session.add(fase)
             db.session.flush()
 
@@ -212,4 +216,8 @@ class FixtureService:
             ))
             creados.append({'local': a['equipo'], 'visitante': b['equipo']})
         db.session.commit()
-        return {'fase_id': fase.id, 'fase': fase.nombre, 'partidos': creados}, None
+        return {
+            'fase_id': fase.id, 'fase': fase.nombre, 'partidos': creados,
+            'permite_tiempo_extra': fase.permite_tiempo_extra,
+            'permite_penales': fase.permite_penales,
+        }, None

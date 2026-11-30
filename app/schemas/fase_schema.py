@@ -15,3 +15,5 @@ class FaseSchema(ma.SQLAlchemyAutoSchema):
     orden = fields.Int(load_default=1)
     tipo = fields.String(load_default='ROUND_ROBIN', validate=validate.OneOf(TIPO_FASE))
     completada = fields.Bool(load_default=False)
+    permite_tiempo_extra = fields.Bool(load_default=False)
+    permite_penales = fields.Bool(load_default=False)

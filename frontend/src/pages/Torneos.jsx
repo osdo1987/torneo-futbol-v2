@@ -330,7 +330,7 @@ function MetricTile({ label, value, color, icon: Icon, bg }) {
   )
 }
 
-function TorneoCard({ t, resumen, equipos, selected, onSelect, onOpenReglas, muts }) {
+function TorneoCard({ t, resumen, equipos, selected, onSelect, onOpenReglas, muts, onFaseFinal }) {
   const meta = ESTADO_META[t.estado] || ESTADO_META.CREADO
   const Icon = meta.icon
   const formato = FORMATO_LABEL[t.reglas?.formato_tipo] || FORMATO_LABEL.ROUND_ROBIN
@@ -345,7 +345,7 @@ function TorneoCard({ t, resumen, equipos, selected, onSelect, onOpenReglas, mut
   const puedeFaseFinal = t.reglas?.formato_tipo !== 'ELIMINATORIA' && t.estado === 'EN_JUEGO'
 
   const acciones = []
-  if (puedeFaseFinal) acciones.push({ key: 'fasefinal', label: 'Fase Final', icon: MilitaryTechIcon, primary: true, onClick: (e) => { e.stopPropagation(); muts.finalMut.mutate(t.id) }, disabled: muts.finalMut.isPending })
+  if (puedeFaseFinal) acciones.push({ key: 'fasefinal', label: 'Fase Final', icon: MilitaryTechIcon, primary: true, onClick: (e) => { e.stopPropagation(); onFaseFinal(t) }, disabled: muts.finalMut.isPending })
   if (puedeFixture) acciones.push({ key: 'fixture', label: 'Generar Fixture', icon: CalendarViewWeekIcon, primary: false, onClick: (e) => { e.stopPropagation(); muts.fixtureMut.mutate(t.id) }, disabled: muts.fixtureMut.isPending })
   if (t.estado === 'FINALIZADO') acciones.push({ key: 'tabla', label: 'Ver Tabla Final', icon: LeaderboardIcon, primary: false, onClick: (e) => { e.stopPropagation(); onSelect(String(t.id)); muts.onTable() } })
 
@@ -542,6 +542,8 @@ export default function Torneos({ user, selectedTorneoId, onSelectTorneo }) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [reglasTorneo, setReglasTorneo] = useState(null)
+  const [faseFinalOpen, setFaseFinalOpen] = useState(null)
+  const [faseFinalForm, setFaseFinalForm] = useState({ tiempo_extra: true, penales: true })
   const [busqueda, setBusqueda] = useState('')
 
   useEffect(() => {
@@ -623,7 +625,7 @@ export default function Torneos({ user, selectedTorneoId, onSelectTorneo }) {
   })
 
   const finalMut = useMutation({
-    mutationFn: (id) => apiPost(`/torneos/${id}/fase-final`, {}),
+    mutationFn: ({ id, body }) => apiPost(`/torneos/${id}/fase-final`, body),
     onSuccess: (d, id) => {
       qc.invalidateQueries(['partidos'])
       qc.invalidateQueries(['torneos-resumen', id])
@@ -726,6 +728,10 @@ export default function Torneos({ user, selectedTorneoId, onSelectTorneo }) {
               onSelect={onSelectTorneo}
               onOpenReglas={setReglasTorneo}
               muts={{ estadoMut, deleteMut, fixtureMut, finalMut }}
+              onFaseFinal={(torneo) => {
+                setFaseFinalForm({ tiempo_extra: true, penales: true })
+                setFaseFinalOpen(torneo)
+              }}
             />
           </Grid>
         ))}
@@ -803,6 +809,45 @@ export default function Torneos({ user, selectedTorneoId, onSelectTorneo }) {
             <Button onClick={() => setOpen(false)}>Cancelar</Button>
             <Button type="submit" variant="contained" disabled={createMut.isPending}>
               {createMut.isPending ? <CircularProgress size={18} color="inherit" /> : 'Guardar y Configurar'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+
+      {/* Generar fase final con reglas de desempate */}
+      <Dialog open={!!faseFinalOpen} onClose={() => setFaseFinalOpen(null)} fullWidth maxWidth="xs">
+        <form onSubmit={(e) => {
+          e.preventDefault()
+          finalMut.mutate({
+            id: faseFinalOpen.id,
+            body: { tiempo_extra: faseFinalForm.tiempo_extra, penales: faseFinalForm.penales },
+          }, { onSettled: () => setFaseFinalOpen(null) })
+        }}>
+          <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Box sx={{ width: 40, height: 40, borderRadius: 2, bgcolor: '#ede9fe', color: '#7c3aed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <MilitaryTechIcon sx={{ fontSize: 22 }} />
+            </Box>
+            Generar Fase Final
+          </DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Se clasificarán los primeros equipos según la tabla. Configurá cómo se definirán los empates.
+            </Typography>
+            <FormControlLabel
+              control={<Checkbox checked={!!faseFinalForm.tiempo_extra}
+                onChange={(e) => setFaseFinalForm({ ...faseFinalForm, tiempo_extra: e.target.checked })} />}
+              label="Permitir tiempo extra"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={!!faseFinalForm.penales}
+                onChange={(e) => setFaseFinalForm({ ...faseFinalForm, penales: e.target.checked })} />}
+              label="Permitir tiros penales"
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={() => setFaseFinalOpen(null)}>Cancelar</Button>
+            <Button type="submit" variant="contained" disabled={finalMut.isPending}>
+              {finalMut.isPending ? <CircularProgress size={18} color="inherit" /> : 'Generar'}
             </Button>
           </DialogActions>
         </form>

@@ -22,6 +22,8 @@ import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import InputLabel from '@mui/material/InputLabel'
 import FormControl from '@mui/material/FormControl'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import Switch from '@mui/material/Switch'
 import List from '@mui/material/List'
 import Stepper from '@mui/material/Stepper'
 import Step from '@mui/material/Step'
@@ -201,6 +203,7 @@ export default function Planilla({ selectedTorneoId }) {
   const [movSel, setMovSel] = useState(null) // { eqId, jugadorId }
   const arrastroRef = useRef(false)           // evita que el click post-drop mueva algo
   const [finalizarOpen, setFinalizarOpen] = useState(false)
+  const [desempateForm, setDesempateForm] = useState({ tiempo_extra: false, penales_local: '', penales_visitante: '' })
   const [adicion, setAdicion] = useState(0)
   const [actaOpen, setActaOpen] = useState(false)
   const [actaForm, setActaForm] = useState({ arbitro_nombre: '', arbitro_asistente1: '', arbitro_asistente2: '', observaciones: '' })
@@ -307,6 +310,11 @@ export default function Planilla({ selectedTorneoId }) {
   }, [eventos, partido?.equipo_local_id])
 
   const marcadorMostrado = partido?.resultado === 'PENDIENTE' ? marcadorEventos : marcador
+  const fasePartido = partido?.fase
+  const puedeTiempoExtra = !!fasePartido?.permite_tiempo_extra
+  const puedePenales = !!fasePartido?.permite_penales
+  const penaltyLocal = desempateForm.penales_local === '' ? null : Number(desempateForm.penales_local)
+  const penaltyVisitante = desempateForm.penales_visitante === '' ? null : Number(desempateForm.penales_visitante)
 
   const marcadorMut = useMutation({
     mutationFn: ({ id, body }) => apiPost(`/partidos/${id}/marcador`, body),
@@ -464,7 +472,14 @@ export default function Planilla({ selectedTorneoId }) {
     onError: (e) => toast.show(e.message, 'error'),
   })
 
-  const abrirFinalizar = () => setFinalizarOpen(true)
+  const abrirFinalizar = () => {
+    setDesempateForm({
+      tiempo_extra: !!partido?.tiempo_extra,
+      penales_local: partido?.penales_local ?? '',
+      penales_visitante: partido?.penales_visitante ?? '',
+    })
+    setFinalizarOpen(true)
+  }
 
   const alinearMut = useMutation({
     mutationFn: ({ jugadorId, titular, numeroCamiseta }) => {
@@ -2042,9 +2057,14 @@ export default function Planilla({ selectedTorneoId }) {
               </Box>
               <Typography variant="h6" fontWeight={800}>¿Finalizar el partido?</Typography>
               {(() => {
-                const ganador = marcadorMostrado.local > marcadorMostrado.visitante
-                  ? eqName(partido.equipo_local_id)
-                  : marcadorMostrado.visitante > marcadorMostrado.local ? eqName(partido.equipo_visitante_id) : null
+                const empatado = marcadorMostrado.local === marcadorMostrado.visitante
+                const ganaLocal = empatado
+                  ? penaltyLocal != null && penaltyVisitante != null && penaltyLocal > penaltyVisitante
+                  : marcadorMostrado.local > marcadorMostrado.visitante
+                const ganaVisitante = empatado
+                  ? penaltyLocal != null && penaltyVisitante != null && penaltyVisitante > penaltyLocal
+                  : marcadorMostrado.visitante > marcadorMostrado.local
+                const ganador = ganaLocal ? eqName(partido.equipo_local_id) : ganaVisitante ? eqName(partido.equipo_visitante_id) : null
                 return (
                   <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
                     Se emitirá el Acta Oficial Federativa definitiva con el resultado final{' '}
@@ -2054,6 +2074,36 @@ export default function Planilla({ selectedTorneoId }) {
                   </Typography>
                 )
               })()}
+              {(puedeTiempoExtra || puedePenales) && (
+                <Box sx={{ mt: 2, p: 1.5, borderRadius: 2, bgcolor: 'rgba(124,58,237,0.06)', border: '1px solid rgba(124,58,237,0.25)', textAlign: 'left' }}>
+                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Desempate · fase final
+                  </Typography>
+                  {puedeTiempoExtra && (
+                    <FormControlLabel
+                      sx={{ display: 'flex', mt: 0.5 }}
+                      control={<Switch size="small" checked={!!desempateForm.tiempo_extra}
+                        onChange={(e) => setDesempateForm({ ...desempateForm, tiempo_extra: e.target.checked })} />}
+                      label={<Typography variant="body2" sx={{ fontSize: 13 }}>Jugó tiempo extra</Typography>}
+                    />
+                  )}
+                  {puedePenales && (
+                    <>
+                      <Box sx={{ display: 'flex', gap: 1.5, mt: 0.5 }}>
+                        <TextField label="Penales local" type="number" size="small" fullWidth
+                          value={desempateForm.penales_local}
+                          onChange={(e) => setDesempateForm({ ...desempateForm, penales_local: e.target.value })} />
+                        <TextField label="Penales visitante" type="number" size="small" fullWidth
+                          value={desempateForm.penales_visitante}
+                          onChange={(e) => setDesempateForm({ ...desempateForm, penales_visitante: e.target.value })} />
+                      </Box>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                        Si el partido empató, los penales son obligatorios y definen al ganador.
+                      </Typography>
+                    </>
+                  )}
+                </Box>
+              )}
               <Box sx={{ mt: 2, p: 1.5, borderRadius: 2, bgcolor: 'rgba(29,78,216,0.05)', border: '1px solid', borderColor: 'rgba(59,130,246,0.30)', textAlign: 'left', fontSize: 12 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: 'text.primary', mb: 0.5 }}>
                   <Box component="span">Token arbitral:</Box>
@@ -2071,7 +2121,29 @@ export default function Planilla({ selectedTorneoId }) {
               <Button onClick={() => setFinalizarOpen(false)} disabled={finalizarMut.isPending} sx={{ minHeight: 44 }}>Volver</Button>
               <Button variant="contained" startIcon={<VerifiedIcon />} disabled={finalizarMut.isPending} sx={{ minHeight: 44 }}
                 onClick={() => {
-                  finalizarMut.mutate({ id: partido.id, body: { goles_local: marcadorMostrado.local, goles_visitante: marcadorMostrado.visitante } }, {
+                  if ([penaltyLocal, penaltyVisitante].some((v) => v !== null && !Number.isFinite(v))) {
+                    toast.show('Revisá los valores de penales', 'error')
+                    return
+                  }
+                  if (puedePenales && marcadorMostrado.local === marcadorMostrado.visitante
+                      && (penaltyLocal === null || penaltyVisitante === null)) {
+                    toast.show('Cargá los penales para definir al ganador', 'error')
+                    return
+                  }
+                  if (penaltyLocal !== null && penaltyVisitante !== null && penaltyLocal === penaltyVisitante) {
+                    toast.show('Los penales no pueden empatar: definí un ganador', 'error')
+                    return
+                  }
+                  finalizarMut.mutate({
+                    id: partido.id,
+                    body: {
+                      goles_local: marcadorMostrado.local,
+                      goles_visitante: marcadorMostrado.visitante,
+                      tiempo_extra: puedeTiempoExtra ? !!desempateForm.tiempo_extra : false,
+                      penales_local: penaltyLocal,
+                      penales_visitante: penaltyVisitante,
+                    },
+                  }, {
                     onSettled: () => setFinalizarOpen(false),
                   })
                 }}>

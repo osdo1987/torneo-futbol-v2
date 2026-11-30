@@ -507,12 +507,22 @@ function FixtureRow({ p, onOpen, delay, last, prob, forma }) {
       }}>
         <RowTeam nombre={p.equipo_local} win={localWin} align="right" />
 
-        <Typography sx={{
-          fontFamily: FONT_DISPLAY, fontVariantNumeric: 'tabular-nums', textAlign: 'center',
-          minWidth: { xs: 48, sm: 54 }, px: 0.5, whiteSpace: 'nowrap', ...centroSx,
-        }}>
-          {centro}
-        </Typography>
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <Typography sx={{
+            fontFamily: FONT_DISPLAY, fontVariantNumeric: 'tabular-nums', textAlign: 'center',
+            minWidth: { xs: 48, sm: 54 }, px: 0.5, whiteSpace: 'nowrap', ...centroSx,
+          }}>
+            {centro}
+          </Typography>
+          {jugado && (p.tiempo_extra || (p.penales_local != null && p.penales_visitante != null)) && (
+            <Typography sx={{ fontSize: 9, fontWeight: 800, color: PUB.yellow, letterSpacing: '.04em', whiteSpace: 'nowrap' }}>
+              {[
+                p.tiempo_extra ? 'ET' : null,
+                p.penales_local != null && p.penales_visitante != null ? `Pen ${p.penales_local}-${p.penales_visitante}` : null,
+              ].filter(Boolean).join(' · ')}
+            </Typography>
+          )}
+        </Box>
 
         <RowTeam nombre={p.equipo_visitante} win={visWin} align="left" />
       </Box>

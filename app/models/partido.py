@@ -28,6 +28,10 @@ class Partido(db.Model):
     goles_local = db.Column(db.Integer, nullable=False, default=0)
     goles_visitante = db.Column(db.Integer, nullable=False, default=0)
     resultado = db.Column(db.String(20), nullable=False, default='PENDIENTE')
+    # Desempate en fases eliminatorias: tiempo extra y tiros desde el punto penal
+    tiempo_extra = db.Column(db.Boolean, nullable=False, default=False)
+    penales_local = db.Column(db.Integer, nullable=True)
+    penales_visitante = db.Column(db.Integer, nullable=True)
     # Datos del acta oficial
     arbitro_nombre = db.Column(db.String(120), nullable=True)
     arbitro_asistente1 = db.Column(db.String(120), nullable=True)

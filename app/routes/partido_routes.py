@@ -13,6 +13,23 @@ partido_bp = Blueprint('partidos', __name__)
 partido_schema = PartidoSchema()
 
 
+def _bool(value):
+    """Bool tolerante para bodies JSON (true, 'true', 1, 'si')."""
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ('1', 'true', 't', 'yes', 'si', 's')
+
+
+def _entero_opcional(value):
+    """Devuelve (int|None, error). Vacío = None."""
+    if value is None or value == '':
+        return None, None
+    try:
+        return int(value), None
+    except (TypeError, ValueError):
+        return None, 'Penales inválidos'
+
+
 def _error_convocatoria(user, partido, jugador, numero_camiseta):
     """Chequeos por jugador de una convocatoria. Devuelve (mensaje, status) o None si está bien.
 
@@ -205,7 +222,15 @@ def registrar_resultado(partido_id):
         gv = int(data.get('goles_visitante', 0))
     except (TypeError, ValueError):
         return jsonify({'error': 'Goles inválidos'}), 400
-    partido, error = PartidoService.registrar_resultado(partido, gl, gv)
+    pl, error_pl = _entero_opcional(data.get('penales_local'))
+    pv, error_pv = _entero_opcional(data.get('penales_visitante'))
+    if error_pl or error_pv:
+        return jsonify({'error': error_pl or error_pv}), 400
+    partido, error = PartidoService.registrar_resultado(
+        partido, gl, gv,
+        tiempo_extra=_bool(data.get('tiempo_extra')),
+        penales_local=pl, penales_visitante=pv,
+    )
     if error:
         return jsonify({'error': error}), 400
     return jsonify(partido_schema.dump(partido)), 200

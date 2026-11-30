@@ -18,6 +18,14 @@ partido_schema = PartidoSchema()
 fase_schema = FaseSchema()
 
 
+def _bool(value, default=True):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ('1', 'true', 't', 'yes', 'si', 's')
+
+
 @torneo_bp.route('', methods=['GET'])
 @jwt_required()
 def get_torneos():
@@ -224,7 +232,12 @@ def generar_fase_final(torneo_id):
         return jsonify({'error': 'No autorizado'}), 403
     if not ensure_management_role(user):
         return jsonify({'error': 'No autorizado'}), 403
-    resumen, error = FixtureService.generar_fase_final(torneo)
+    data = request.get_json() or {}
+    resumen, error = FixtureService.generar_fase_final(
+        torneo,
+        tiempo_extra=_bool(data.get('tiempo_extra')),
+        penales=_bool(data.get('penales')),
+    )
     if error:
         return jsonify({'error': error}), 400
     return jsonify({'message': 'Fase final generada', **resumen}), 201
