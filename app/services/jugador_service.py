@@ -134,7 +134,15 @@ class JugadorService:
     @staticmethod
     def update(jugador, data):
         try:
-            if 'documento_identidad' in data:
+            documento_nuevo = data.get('documento_identidad')
+            documento_cambio = (
+                'documento_identidad' in data
+                and _normalizar_documento(documento_nuevo)
+                != _normalizar_documento(jugador.documento_identidad)
+            )
+            # Los duplicados históricos se pueden seguir editando; solo se
+            # valida cuando realmente se cambia el documento.
+            if documento_cambio:
                 merged = {
                     'documento_identidad': data.get('documento_identidad'),
                     'nombre': data.get('nombre', jugador.nombre),
