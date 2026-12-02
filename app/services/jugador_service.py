@@ -1,10 +1,69 @@
+import re
+
 from marshmallow import ValidationError
 from app.extensions import db
+from app.models.equipo import Equipo
 from app.models.jugador import Jugador
 from app.schemas.jugador_schema import JugadorSchema
 
 
+def _normalizar_documento(valor):
+    """Deja solo letras y números, sin puntos, espacios ni guiones, en mayúsculas."""
+    return re.sub(r'[^0-9A-Za-z]', '', (valor or '')).upper()
+
+
+def _normalizar_nombre(valor):
+    return ' '.join((valor or '').strip().lower().split())
+
+
+def _fecha_iso(valor):
+    return str(valor)[:10] if valor else None
+
+
 class JugadorService:
+    @staticmethod
+    def buscar_duplicado(equipo, data, excluir_jugador_id=None):
+        """Busca un jugador activo repetido en el mismo torneo.
+
+        Prioriza el documento de identidad; si el jugador no tiene documento,
+        compara nombre normalizado + fecha de nacimiento. Devuelve
+        ``(jugador, motivo)`` o ``(None, None)``.
+        """
+        documento = _normalizar_documento(data.get('documento_identidad'))
+        nombre = _normalizar_nombre(data.get('nombre'))
+        fecha = _fecha_iso(data.get('fecha_nacimiento'))
+
+        candidatos = (Jugador.query
+                      .join(Equipo, Equipo.id == Jugador.equipo_id)
+                      .filter(Equipo.torneo_id == equipo.torneo_id,
+                              Jugador.activo.is_(True))
+                      .all())
+        for jugador in candidatos:
+            if excluir_jugador_id and jugador.id == excluir_jugador_id:
+                continue
+            if documento:
+                if _normalizar_documento(jugador.documento_identidad) == documento:
+                    return jugador, 'documento'
+                continue
+            if (nombre and fecha and jugador.fecha_nacimiento
+                    and _normalizar_nombre(jugador.nombre) == nombre
+                    and _fecha_iso(jugador.fecha_nacimiento) == fecha):
+                return jugador, 'nombre_fecha'
+        return None, None
+
+    @staticmethod
+    def mensaje_duplicado(equipo, jugador, motivo, documento=None):
+        if motivo == 'documento':
+            doc = (documento or jugador.documento_identidad or '').strip()
+            if jugador.equipo_id == equipo.id:
+                return f'Ya existe un jugador registrado con el documento {doc} en este equipo'
+            return (f'El documento {doc} ya está registrado para {jugador.nombre} '
+                    f'en el equipo {jugador.equipo.nombre} de este torneo')
+        if jugador.equipo_id == equipo.id:
+            return 'Ya existe un jugador con el mismo nombre y fecha de nacimiento en este equipo'
+        return (f'Ya existe un jugador con el mismo nombre y fecha de nacimiento '
+                f'en el equipo {jugador.equipo.nombre} de este torneo')
+
     @staticmethod
     def get_all(equipo_id=None):
         q = Jugador.query
@@ -28,12 +87,10 @@ class JugadorService:
         maxj = reglas.get('max_jugadores') or torneo.max_jugadores_por_equipo
         if Jugador.query.filter_by(equipo_id=equipo.id, activo=True).count() >= maxj:
             return f'Cupo de jugadores alcanzado (máximo {maxj})'
-        doc = (data.get('documento_identidad') or '').strip()
-        if doc:
-            existente = Jugador.query.filter_by(
-                equipo_id=equipo.id, documento_identidad=doc, activo=True).first()
-            if existente:
-                return f'Ya existe un jugador registrado con el documento {doc} en este equipo'
+        duplicado, motivo = JugadorService.buscar_duplicado(equipo, data)
+        if duplicado:
+            return JugadorService.mensaje_duplicado(
+                equipo, duplicado, motivo, data.get('documento_identidad'))
         emin, emax = reglas.get('edad_min'), reglas.get('edad_max')
         if emin is not None or emax is not None:
             edad = edad_desde(data.get('fecha_nacimiento'))
@@ -73,6 +130,17 @@ class JugadorService:
     @staticmethod
     def update(jugador, data):
         try:
+            if 'documento_identidad' in data:
+                merged = {
+                    'documento_identidad': data.get('documento_identidad'),
+                    'nombre': data.get('nombre', jugador.nombre),
+                    'fecha_nacimiento': data.get('fecha_nacimiento', jugador.fecha_nacimiento),
+                }
+                duplicado, motivo = JugadorService.buscar_duplicado(
+                    jugador.equipo, merged, excluir_jugador_id=jugador.id)
+                if duplicado:
+                    return None, JugadorService.mensaje_duplicado(
+                        jugador.equipo, duplicado, motivo, merged['documento_identidad'])
             for key, value in data.items():
                 if key in ('id', 'equipo_id', 'created_at', 'updated_at', 'activo'):
                     continue
@@ -117,13 +185,14 @@ class JugadorService:
                     errores.append({'fila': fila, 'error': f'Cupo de jugadores alcanzado (máximo {maxj})'})
                     continue
 
-                doc = (data.get('documento_identidad') or '').strip()
-                if doc:
-                    existente = Jugador.query.filter_by(
-                        equipo_id=equipo.id, documento_identidad=doc, activo=True).first()
-                    if existente:
-                        errores.append({'fila': fila, 'error': f'El documento {doc} ya pertenece a {existente.nombre}'})
-                        continue
+                duplicado, motivo = JugadorService.buscar_duplicado(equipo, data)
+                if duplicado:
+                    errores.append({
+                        'fila': fila,
+                        'error': JugadorService.mensaje_duplicado(
+                            equipo, duplicado, motivo, data.get('documento_identidad')),
+                    })
+                    continue
 
                 try:
                     jugador = JugadorSchema().load({**data, 'equipo_id': equipo.id})

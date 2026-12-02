@@ -110,9 +110,9 @@ CREADO → INSCRIPCIONES_ABIERTAS → INSCRIPCIONES_CERRADAS → SORTEADO → EN
   - Datos deportivos: posición (Arquero/Defensor/Centrocampista/Delantero), fecha de nacimiento, teléfono, pierna hábil, altura.
   - Datos médicos: tipo de sangre, EPS, contacto de emergencia, alergias.
   - **Foto de jugador** (PNG/JPG/WebP, base64 hasta 1 MB).
-- **Reglas de inscripción validadas** en backend:
+- **Reglas de inscripción validadas** en backend (al crear, importar y editar):
   - Cupo máximo por equipo (regla del torneo).
-  - No duplicados por documento en el mismo equipo.
+  - **Sin duplicados en el mismo torneo**: un documento de identidad no puede estar activo en dos equipos del torneo (se ignoran puntos, espacios y guiones al comparar). Si un jugador no tiene documento, se comparan nombre normalizado + fecha de nacimiento.
   - Categoría por edad (edad mín/máx) y comodines con límite.
 - **Liberar jugador** (baja lógica, `activo=false`); bloqueado si ya jugó y la regla lo impide.
 - **Importación masiva de plantillas** (`POST /equipos/{id}/jugadores/importar`): carga Excel/CSV con mapeo inteligente de encabezados, fechas y alias; reporte de creados y errores por fila.
@@ -125,7 +125,7 @@ CREADO → INSCRIPCIONES_ABIERTAS → INSCRIPCIONES_CERRADAS → SORTEADO → EN
 - Página pública (sin login) alcanzada desde el link del equipo.
 - Muestra información del equipo/torneo y el **cupo disponible**.
 - Formulario de auto-registro del jugador (perfil completo + foto).
-- Validaciones del reglamento (cupo, documento duplicado, edad/comodines) aplicadas también aquí.
+- Validaciones del reglamento (cupo, documento duplicado en el torneo, edad/comodines) aplicadas también aquí.
 - Pantalla de éxito con **"Ver mi carnet"**, "Registrar otro jugador" e "Ir al panel".
 
 ---
