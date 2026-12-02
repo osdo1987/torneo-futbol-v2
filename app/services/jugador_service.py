@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 from marshmallow import ValidationError
 from app.extensions import db
@@ -13,7 +14,10 @@ def _normalizar_documento(valor):
 
 
 def _normalizar_nombre(valor):
-    return ' '.join((valor or '').strip().lower().split())
+    """Minúsculas, sin tildes y con espacios colapsados (José  PÉREZ == jose perez)."""
+    texto = unicodedata.normalize('NFKD', (valor or '').strip().lower())
+    texto = ''.join(c for c in texto if not unicodedata.combining(c))
+    return ' '.join(texto.split())
 
 
 def _fecha_iso(valor):
