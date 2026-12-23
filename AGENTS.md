@@ -120,6 +120,8 @@ docker ps | grep torneo                    # torneo_api_prod + torneo_frontend_p
 
 ## Notas de estado (verificado 26-sep-2026)
 
+- **2026-12-16 (Bogotá, nueva infra):** la app de torneos se desplegó en OCI Bogotá (`sa-bogota-1`) en `157.137.220.243` (VM `osdosoft-app-bogota`, A1.Flex 1 OCPU/6 GB, Always Free). Usa la BD de SJ (`192.9.130.203:5432/torneo_futbol`). DNS `torneos.osdosoft.com` apunta a 157.137.220.243. La VM app SJ `159.54.175.196` está caída/terminada (disco preservado). Ver **`docs/infra-bogota.md`** para inventario, costos Always Free, comandos y pendientes (migrar BD a Bogotá para quitar ~2.2 s de latencia; commitear fix nginx `/api/`).
+
 - Desplegado en la VM App desde `origin/main` en `450ccd5` (Planilla: buscador con N° al agregar, fix de superposición de tarjetas/T-S, edición de jugador, DT en el diálogo de tarjetas). Bundle servido `index-JDNLLqIe.js`; gateway responde 200 en `torneos.osdosoft.com`.
 - **Reloj del daemon de Docker desfasado ~9 h respecto al shell** en la VM App: `docker ps` dice "Up 9 hours" y los `CreatedAt`/`StartedAt` no cuadran con `date`. No confundir eso con un despliegue fallido — verificar el contenido del bundle, no los timestamps.
 - **El API no está publicado en el host**: `curl http://localhost:5000` en la VM App da `000` (solo vive en la red `torneo_futbol-v2_torneo_network`). Para probarlo: `http://torneos.osdosoft.com/api/...` (pide token) o `docker logs torneo_api_prod`. El contenedor tampoco trae `curl`.
